@@ -29,6 +29,9 @@ export const RegionalStockMatrixSection = ({ userRole = 'SUPER_ADMIN', onRequest
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [classFilter, setClassFilter] = useState('ALL'); // 'ALL' | 'SERIALIZED' | 'CONSUMABLES'
+  const [belowThresholdOnly, setBelowThresholdOnly] = useState(false);
+  const [notifying, setNotifying] = useState(false);
+  const [notifyFeedback, setNotifyFeedback] = useState('');
   const [selectedProductForModal, setSelectedProductForModal] = useState(null);
 
   // Fold/unfold state per regionId (default: all expanded)
@@ -93,6 +96,18 @@ export const RegionalStockMatrixSection = ({ userRole = 'SUPER_ADMIN', onRequest
     return ['ALL', ...new Set(data.items.map(i => i.category).filter(Boolean))];
   }, [data.items]);
 
+  const isItemBelowThreshold = (item) => {
+    const centralLow = (item.central_stock || 0) <= (item.reorder_threshold || 0);
+    const regionalLow = (item.regions_breakdown || []).some(
+      (r) => r.is_low_stock || (r.cities || []).some((c) => c.is_low_stock)
+    );
+    return centralLow || regionalLow;
+  };
+
+  const belowThresholdCount = useMemo(() => {
+    return data.items.filter(isItemBelowThreshold).length;
+  }, [data.items]);
+
   // Filtered rows
   const filteredItems = useMemo(() => {
     return data.items.filter(item => {
@@ -101,15 +116,31 @@ export const RegionalStockMatrixSection = ({ userRole = 'SUPER_ADMIN', onRequest
         classFilter === 'ALL' ||
         (classFilter === 'SERIALIZED' && item.is_serialized) ||
         (classFilter === 'CONSUMABLES' && !item.is_serialized);
+      const matchesThreshold = !belowThresholdOnly || isItemBelowThreshold(item);
       const q = searchQuery.toLowerCase();
       const matchesSearch = 
         (item.item_name || '').toLowerCase().includes(q) ||
         (item.variant_name || '').toLowerCase().includes(q) ||
         (item.category || '').toLowerCase().includes(q);
 
-      return matchesCat && matchesClass && matchesSearch;
+      return matchesCat && matchesClass && matchesThreshold && matchesSearch;
     });
-  }, [data.items, categoryFilter, classFilter, searchQuery]);
+  }, [data.items, categoryFilter, classFilter, belowThresholdOnly, searchQuery]);
+
+  const handleNotifyBelowThreshold = async () => {
+    setNotifying(true);
+    setNotifyFeedback('');
+    try {
+      const res = await api.post('/alerts/notify-low-stock', {
+        message: `${belowThresholdCount} SKU(s) have Central or City/Regional hub stock below reorder threshold.`
+      });
+      setNotifyFeedback(res.data.message || 'Alert sent to supervisors.');
+    } catch (err) {
+      setNotifyFeedback(err.response?.data?.detail || 'Failed to send alert.');
+    } finally {
+      setNotifying(false);
+    }
+  };
 
   // Aggregate Metrics
   const metrics = useMemo(() => {
@@ -297,10 +328,39 @@ export const RegionalStockMatrixSection = ({ userRole = 'SUPER_ADMIN', onRequest
                 <option value="CONSUMABLES">Bulk Consumables</option>
               </select>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setBelowThresholdOnly(!belowThresholdOnly)}
+              className={`px-3 py-1.5 border font-bold text-xs transition flex items-center gap-1.5 ${
+                belowThresholdOnly
+                  ? 'bg-rose-600 text-white border-rose-600'
+                  : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+              }`}
+              title="Show only SKUs where Central, Regional, or City stock is below threshold"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>Below Threshold ({belowThresholdCount})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleNotifyBelowThreshold}
+              disabled={notifying || belowThresholdCount === 0}
+              className="px-3 py-1.5 bg-[#e20d65] hover:bg-[#cc0059] disabled:opacity-50 text-white font-bold text-xs transition flex items-center gap-1.5"
+              title="Send real-time & email alert to Regional Admins and City Managers"
+            >
+              <span>{notifying ? 'Notifying...' : 'Notify / Alert Hubs'}</span>
+            </button>
           </div>
 
           {/* Quick Fold / Unfold All Buttons */}
           <div className="flex items-center gap-2 border-t md:border-t-0 pt-2 md:pt-0">
+            {notifyFeedback && (
+              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1">
+                {notifyFeedback}
+              </span>
+            )}
             <button
               onClick={foldAllRegions}
               className="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-[#6700ce] border border-purple-200 font-bold text-xs transition flex items-center gap-1"

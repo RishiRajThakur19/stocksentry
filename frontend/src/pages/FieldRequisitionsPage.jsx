@@ -9,7 +9,9 @@ import { useAuth } from '../context/AuthContext';
 export const FieldRequisitionsPage = () => {
   const { user } = useAuth();
   const isFieldWorker = user?.role === 'FIELD_WORKER';
-  const isReviewer = ['MANAGER', 'LOCATION_MANAGER', 'REGIONAL_ADMIN', 'SUPER_ADMIN', 'CENTRAL_ADMIN'].includes(user?.role);
+  const isSuperAdmin = ['SUPER_ADMIN', 'CENTRAL_ADMIN'].includes(user?.role);
+  const isManagerOrRegional = ['MANAGER', 'LOCATION_MANAGER', 'REGIONAL_ADMIN'].includes(user?.role);
+  const isReviewer = isSuperAdmin || isManagerOrRegional;
 
   const [techTab, setTechTab] = useState('CATALOG'); // 'CATALOG' | 'MY_REQUESTS'
   const [requisitions, setRequisitions] = useState([]);
@@ -538,28 +540,40 @@ export const FieldRequisitionsPage = () => {
                         </td>
                         <td className="py-3 px-3 text-slate-600 max-w-xs truncate">{r.notes || '—'}</td>
                         <td className="py-3 px-3 text-right">
-                          {isReviewer && ['PENDING', 'APPROVED', 'PARTIALLY_FULFILLED'].includes(r.status) ? (
+                          {isManagerOrRegional && r.status === 'PENDING' ? (
                             <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                              {r.status === 'PENDING' && (
-                                <button
-                                  onClick={() => handleReviewAction(r.requisition_id, 'approve')}
-                                  disabled={actionLoadingId === r.requisition_id}
-                                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
-                                >
-                                  Approve
-                                </button>
-                              )}
+                              <button
+                                onClick={() => handleReviewAction(r.requisition_id, 'approve')}
+                                disabled={actionLoadingId === r.requisition_id}
+                                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
+                              >
+                                Approve for Allocation
+                              </button>
+                              <button
+                                onClick={() => handleReviewAction(r.requisition_id, 'reject')}
+                                disabled={actionLoadingId === r.requisition_id}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          ) : isSuperAdmin && r.status === 'PENDING' ? (
+                            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded">
+                              Awaiting Manager Approval
+                            </span>
+                          ) : isSuperAdmin && ['APPROVED', 'PARTIALLY_FULFILLED'].includes(r.status) ? (
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                               <button
                                 onClick={() => handleReviewAction(r.requisition_id, 'fulfill')}
                                 disabled={actionLoadingId === r.requisition_id}
                                 className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                               >
-                                Fulfill ({remaining})
+                                Allocate & Fulfill ({remaining})
                               </button>
                               {remaining > 1 && (
                                 <button
                                   onClick={() => {
-                                    const qtyStr = window.prompt(`Partial fulfill quantity (1 to ${remaining}):`, String(Math.max(1, Math.floor(remaining / 2))));
+                                    const qtyStr = window.prompt(`Partial allocate quantity (1 to ${remaining}):`, String(Math.max(1, Math.floor(remaining / 2))));
                                     if (!qtyStr) return;
                                     const q = parseInt(qtyStr, 10);
                                     if (q >= 1 && q <= remaining) {
@@ -568,7 +582,7 @@ export const FieldRequisitionsPage = () => {
                                   }}
                                   disabled={actionLoadingId === r.requisition_id}
                                   className="px-2 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold"
-                                  title="Partially fulfill and create hub refill request for shortage"
+                                  title="Partially allocate and create hub refill request for shortage"
                                 >
                                   Partial
                                 </button>
@@ -581,6 +595,10 @@ export const FieldRequisitionsPage = () => {
                                 Reject
                               </button>
                             </div>
+                          ) : isManagerOrRegional && ['APPROVED', 'PARTIALLY_FULFILLED'].includes(r.status) ? (
+                            <span className="text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-1 rounded">
+                              Approved · Awaiting Super Admin
+                            </span>
                           ) : isFieldWorker && r.status === 'PENDING' ? (
                             <button
                               onClick={() => handleReviewAction(r.requisition_id, 'cancel')}

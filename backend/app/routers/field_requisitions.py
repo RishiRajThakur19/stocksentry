@@ -16,7 +16,7 @@ from ..schemas import (
     BulkFieldAssignRequest, BulkFieldAssignResponse, BulkFieldAssignResultItem,
     FieldConsumableAssignmentOut
 )
-from ..auth import get_current_user, require_manager_or_above
+from ..auth import get_current_user, require_manager_or_above, require_super_admin
 from ..engine import check_and_update_threshold_alerts
 from ..websocket_manager import ws_manager
 from ..audit import log_audit
@@ -268,16 +268,18 @@ async def approve_field_requisition(
 async def fulfill_field_requisition(
     requisition_id: int,
     payload: FieldRequisitionAction = FieldRequisitionAction(),
-    current_user: User = Depends(require_manager_or_above),
+    current_user: User = Depends(require_super_admin),
     db: Session = Depends(get_db)
 ):
     req = db.query(FieldRequisition).filter(FieldRequisition.requisition_id == requisition_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Field requisition not found.")
-    _verify_reviewer_scope(current_user, req.location_id, req.region_id, db)
 
-    if req.status not in ["PENDING", "APPROVED", "PARTIALLY_FULFILLED"]:
-        raise HTTPException(status_code=400, detail=f"Cannot fulfill requisition in '{req.status}' status.")
+    if req.status not in ["APPROVED", "PARTIALLY_FULFILLED"]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Requisition must be APPROVED by the City Manager / Regional Admin before Super Admin allocation (current: '{req.status}')."
+        )
 
     remaining_needed = max(1, req.quantity_requested - (getattr(req, "quantity_fulfilled", 0) or 0))
     qty_to_fulfill = payload.fulfill_quantity if payload.fulfill_quantity is not None else remaining_needed
